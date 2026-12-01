@@ -1,73 +1,139 @@
 <?php
-// ============================================================
-// 1) SQL: ejecútalo una vez en la base hotel_nfc
-// ============================================================
-/*
-CREATE TABLE IF NOT EXISTS habitaciones (
-  numero INT PRIMARY KEY,
-  estado ENUM('ocupado','desocupado','no_molestar') NOT NULL DEFAULT 'desocupado'
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-INSERT IGNORE INTO habitaciones (numero) VALUES (101),(102),(103),(104),(105),(106),(107),(108);
+function crear_tablas_habitaciones(PDO $pdo): void
+{
+    $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
 
-CREATE TABLE IF NOT EXISTS habitacion_historial (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  numero INT NOT NULL,
-  estado ENUM('ocupado','desocupado','no_molestar') NOT NULL,
-  nombre VARCHAR(80) NULL,
-  uid VARCHAR(20) NULL,
-  creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  INDEX (numero, creado_en)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-*/
-
-// ============================================================
-// 2) Pega estos casos dentro del switch/if que ya procesa
-//    $_GET['a'] en tu api.php (usa el mismo $pdo / conectar()).
-//    Si tu api.php ya hace header('Content-Type: application/json'),
-//    no lo repitas.
-// ============================================================
-
-$pdo = conectar();
-$a = $_GET['a'] ?? '';
-
-if ($a === 'rooms' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-    echo json_encode(
-        $pdo->query("SELECT numero, estado FROM habitaciones ORDER BY numero")->fetchAll()
-    );
-    exit;
-}
-
-if ($a === 'room_history' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-    $q = $pdo->prepare(
-        "SELECT estado, nombre, uid, UNIX_TIMESTAMP(creado_en) AS ts
-         FROM habitacion_historial
-         WHERE numero = ?
-         ORDER BY creado_en DESC, id DESC
-         LIMIT 100"
-    );
-    $q->execute([(int) ($_GET['room'] ?? 0)]);
-    echo json_encode($q->fetchAll());
-    exit;
-}
-
-if ($a === 'room_state' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $in = json_decode(file_get_contents('php://input'), true) ?: [];
-    $room = (int) ($in['room'] ?? 0);
-    $estado = (string) ($in['estado'] ?? '');
-
-    if (!in_array($estado, ['ocupado', 'desocupado', 'no_molestar'], true) || $room <= 0) {
-        http_response_code(400);
-        echo json_encode(['error' => 'Datos inválidos']);
-        exit;
+    if ($driver === 'sqlite') {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS habitaciones (
+            numero INTEGER PRIMARY KEY,
+            estado TEXT NOT NULL DEFAULT 'desocupado'
+        )");
+        $pdo->exec('CREATE TABLE IF NOT EXISTS habitacion_historial (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            numero INTEGER NOT NULL,
+            estado TEXT NOT NULL,
+            nombre TEXT NULL,
+            uid TEXT NULL,
+            creado_en TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )');
+        $insert = $pdo->prepare("INSERT OR IGNORE INTO habitaciones (numero) VALUES (?)");
+    } else {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS habitaciones (
+            numero INT NOT NULL PRIMARY KEY,
+            estado ENUM('ocupado','desocupado','no_molestar') NOT NULL DEFAULT 'desocupado'
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $pdo->exec("CREATE TABLE IF NOT EXISTS habitacion_historial (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            numero INT NOT NULL,
+            estado ENUM('ocupado','desocupado','no_molestar') NOT NULL,
+            nombre VARCHAR(80) NULL,
+            uid VARCHAR(20) NULL,
+            creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_habitacion_creado (numero, creado_en)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $insert = $pdo->prepare('INSERT IGNORE INTO habitaciones (numero) VALUES (?)');
     }
 
-    $pdo->prepare("UPDATE habitaciones SET estado = ? WHERE numero = ?")
-        ->execute([$estado, $room]);
+    foreach (range(101, 108) as $numero) {
+        $insert->execute([$numero]);
+    }
+}
 
-    $pdo->prepare("INSERT INTO habitacion_historial (numero, estado) VALUES (?, ?)")
-        ->execute([$room, $estado]);
+function procesar_api_habitaciones(PDO $pdo, string $accion, string $metodo): bool
+{
+    if ($accion === 'rooms' && $metodo === 'GET') {
+        out(200, $pdo->query('SELECT numero, estado FROM habitaciones ORDER BY numero')->fetchAll());
+    }
 
-    echo json_encode(['ok' => true]);
-    exit;
+    if ($accion === 'room_history' && $metodo === 'GET') {
+        $numero = (int) ($_GET['room'] ?? 0);
+        $timestamp = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+            ? "CAST(strftime('%s', creado_en) AS INTEGER)"
+            : 'UNIX_TIMESTAMP(creado_en)';
+        $q = $pdo->prepare(
+            'SELECT estado, nombre, uid, ' . $timestamp . ' AS ts
+             FROM habitacion_historial
+             WHERE numero = ?
+             ORDER BY creado_en DESC, id DESC
+             LIMIT 100'
+        );
+        $q->execute([$numero]);
+        out(200, $q->fetchAll());
+    }
+
+    if ($accion === 'credential_status' && $metodo === 'GET') {
+        $numero = (int) ($_GET['room'] ?? 0);
+        if ($numero !== 101) {
+            out(400, ['error' => 'El lector RFID está vinculado a la habitación 101']);
+        }
+
+        $now = time();
+        $q = $pdo->prepare(
+            'SELECT uid, nombre, checkin, checkout
+             FROM personas
+             WHERE habitacion = ?
+             ORDER BY nombre'
+        );
+        $q->execute([$numero]);
+        $credentials = $q->fetchAll();
+        foreach ($credentials as &$credential) {
+            $credential['checkin'] = $credential['checkin'] === null ? null : (int) $credential['checkin'];
+            $credential['checkout'] = $credential['checkout'] === null ? null : (int) $credential['checkout'];
+            $credential['activo'] = $credential['checkin'] !== null
+                && $credential['checkout'] !== null
+                && $credential['checkin'] <= $now
+                && $now < $credential['checkout'];
+        }
+
+        out(200, ['now' => $now, 'credentials' => $credentials]);
+    }
+
+    if ($accion === 'room_access_history' && $metodo === 'GET') {
+        $numero = (int) ($_GET['room'] ?? 0);
+        $q = $pdo->prepare(
+            'SELECT a.uid, COALESCE(NULLIF(a.nombre, \'\'), p.nombre, \'\') AS nombre,
+                    a.ok, a.ts, a.habitacion
+             FROM accesos a
+             LEFT JOIN personas p ON p.uid = a.uid
+             WHERE a.habitacion = ?
+             ORDER BY a.ts DESC, a.id DESC
+             LIMIT 100'
+        );
+        $q->execute([$numero]);
+        $rows = $q->fetchAll();
+        foreach ($rows as &$row) {
+            $row['ok'] = (int) $row['ok'];
+            $row['ts'] = (int) $row['ts'];
+            $row['habitacion'] = (int) $row['habitacion'];
+        }
+        out(200, $rows);
+    }
+
+    if ($accion === 'room_state' && $metodo === 'POST') {
+        $in = leer_json(4096);
+        $numero = (int) ($in['room'] ?? 0);
+        $estado = (string) ($in['estado'] ?? '');
+
+        if (!in_array($numero, range(101, 108), true)
+            || !in_array($estado, ['ocupado', 'desocupado', 'no_molestar'], true)) {
+            out(400, ['error' => 'Datos inválidos']);
+        }
+
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('UPDATE habitaciones SET estado = ? WHERE numero = ?')
+                ->execute([$estado, $numero]);
+            $pdo->prepare('INSERT INTO habitacion_historial (numero, estado) VALUES (?, ?)')
+                ->execute([$numero, $estado]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+
+        out(200, ['ok' => true]);
+    }
+
+    return false;
 }

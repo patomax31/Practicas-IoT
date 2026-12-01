@@ -1,4 +1,6 @@
 <?php
+declare(strict_types=1);
+
 session_start();
 
 if (empty($_SESSION['admin_id'])) {
@@ -12,10 +14,10 @@ if (empty($_SESSION['admin_id'])) {
     exit;
 }
 
-declare(strict_types=1);
 // API para guardar personas, fotos y accesos en MySQL.
 // Las tablas se crean solas la primera vez que se abre la página.
 require __DIR__ . '/config.php';
+require_once __DIR__ . '/api_habitaciones.php';
 
 function out(int $status, $data): void {
     http_response_code($status);
@@ -25,7 +27,7 @@ function out(int $status, $data): void {
     exit;
 }
 
-function conectar(): PDO {
+function conectar_api(): PDO {
     static $pdo = null;
     if ($pdo) return $pdo;
     try {
@@ -46,28 +48,59 @@ function crear_tablas(PDO $pdo): void {
     if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
         $pdo->exec('CREATE TABLE IF NOT EXISTS personas (
             uid TEXT PRIMARY KEY, nombre TEXT NOT NULL, foto BLOB NULL,
-            tiene_foto INTEGER NOT NULL DEFAULT 0, actualizado INTEGER NOT NULL DEFAULT 0)');
+            tiene_foto INTEGER NOT NULL DEFAULT 0, actualizado INTEGER NOT NULL DEFAULT 0,
+            habitacion INTEGER NULL, checkin INTEGER NULL, checkout INTEGER NULL)');
         $pdo->exec('CREATE TABLE IF NOT EXISTS accesos (
             id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL, nombre TEXT NOT NULL DEFAULT \'\',
-            ok INTEGER NOT NULL, ts INTEGER NOT NULL, UNIQUE (uid, ts))');
-        return;
+            ok INTEGER NOT NULL, ts INTEGER NOT NULL, habitacion INTEGER NOT NULL DEFAULT 101,
+            UNIQUE (uid, ts))');
+    } else {
+        $pdo->exec('CREATE TABLE IF NOT EXISTS personas (
+            uid VARCHAR(20) NOT NULL PRIMARY KEY,
+            nombre VARCHAR(80) NOT NULL,
+            foto MEDIUMBLOB NULL,
+            tiene_foto TINYINT(1) NOT NULL DEFAULT 0,
+            actualizado INT UNSIGNED NOT NULL DEFAULT 0,
+            habitacion INT NULL,
+            checkin INT UNSIGNED NULL,
+            checkout INT UNSIGNED NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS accesos (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            uid VARCHAR(20) NOT NULL,
+            nombre VARCHAR(80) NOT NULL DEFAULT \'\',
+            ok TINYINT(1) NOT NULL,
+            ts INT UNSIGNED NOT NULL,
+            habitacion INT UNSIGNED NOT NULL DEFAULT 101,
+            UNIQUE KEY uid_ts (uid, ts),
+            KEY idx_ts (ts),
+            KEY idx_room_ts (habitacion, ts)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
     }
-    $pdo->exec('CREATE TABLE IF NOT EXISTS personas (
-        uid VARCHAR(20) NOT NULL PRIMARY KEY,
-        nombre VARCHAR(80) NOT NULL,
-        foto MEDIUMBLOB NULL,
-        tiene_foto TINYINT(1) NOT NULL DEFAULT 0,
-        actualizado INT UNSIGNED NOT NULL DEFAULT 0
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
-    $pdo->exec('CREATE TABLE IF NOT EXISTS accesos (
-        id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-        uid VARCHAR(20) NOT NULL,
-        nombre VARCHAR(80) NOT NULL DEFAULT \'\',
-        ok TINYINT(1) NOT NULL,
-        ts INT UNSIGNED NOT NULL,
-        UNIQUE KEY uid_ts (uid, ts),
-        KEY idx_ts (ts)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+
+    asegurar_columnas($pdo, 'personas', [
+        'habitacion' => 'INTEGER NULL',
+        'checkin' => 'INTEGER NULL',
+        'checkout' => 'INTEGER NULL'
+    ]);
+    asegurar_columnas($pdo, 'accesos', [
+        'habitacion' => 'INTEGER NOT NULL DEFAULT 101'
+    ]);
+    crear_tablas_habitaciones($pdo);
+}
+
+function asegurar_columnas(PDO $pdo, string $tabla, array $columnas): void {
+    if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        $existentes = $pdo->query('PRAGMA table_info(' . $tabla . ')')->fetchAll(PDO::FETCH_COLUMN, 1);
+    } else {
+        $existentes = $pdo->query('SHOW COLUMNS FROM `' . $tabla . '`')->fetchAll(PDO::FETCH_COLUMN, 0);
+    }
+
+    foreach ($columnas as $nombre => $definicion) {
+        if (!in_array($nombre, $existentes, true)) {
+            $pdo->exec('ALTER TABLE `' . $tabla . '` ADD COLUMN `' . $nombre . '` ' . $definicion);
+        }
+    }
 }
 
 function leer_json(int $limite): array {
@@ -85,7 +118,7 @@ function limpiar_uid($s): string {
 
 $a = $_GET['a'] ?? '';
 $m = $_SERVER['REQUEST_METHOD'];
-$pdo = conectar();
+$pdo = conectar_api();
 
 try {
     // Guarda en la base de datos los accesos que el Photon tiene en su variable "historial"
@@ -95,7 +128,7 @@ try {
         $nuevos = 0;
         $buscaNombre = $pdo->prepare('SELECT nombre FROM personas WHERE uid = ?');
         $existe = $pdo->prepare('SELECT 1 FROM accesos WHERE uid = ? AND ts = ?');
-        $inserta = $pdo->prepare('INSERT INTO accesos (uid, nombre, ok, ts) VALUES (?, ?, ?, ?)');
+        $inserta = $pdo->prepare('INSERT INTO accesos (uid, nombre, ok, ts, habitacion) VALUES (?, ?, ?, ?, 101)');
         foreach (array_slice($logs, 0, 20) as $l) {
             $uid = limpiar_uid($l['u'] ?? '');
             $ts = (int)($l['t'] ?? 0);
@@ -120,20 +153,31 @@ try {
     if ($a === 'logs' && $m === 'GET') {
         $limite = max(1, min(1000, (int)($_GET['limit'] ?? 200)));
         $rows = $pdo->query(
-            'SELECT a.id, a.uid, a.nombre, a.ok, a.ts, COALESCE(p.tiene_foto, 0) AS foto, COALESCE(p.actualizado, 0) AS fv
+            'SELECT a.id, a.uid, a.nombre, a.ok, a.ts, a.habitacion,
+                    COALESCE(p.tiene_foto, 0) AS foto, COALESCE(p.actualizado, 0) AS fv
              FROM accesos a LEFT JOIN personas p ON p.uid = a.uid
              ORDER BY a.ts DESC, a.id DESC LIMIT ' . $limite
         )->fetchAll();
         foreach ($rows as &$r) {
-            $r['ok'] = (int)$r['ok']; $r['ts'] = (int)$r['ts']; $r['foto'] = (int)$r['foto']; $r['fv'] = (int)$r['fv'];
+            $r['ok'] = (int)$r['ok']; $r['ts'] = (int)$r['ts']; $r['habitacion'] = (int)$r['habitacion'];
+            $r['foto'] = (int)$r['foto']; $r['fv'] = (int)$r['fv'];
         }
         out(200, $rows);
     }
 
     // Personas
     if ($a === 'people' && $m === 'GET') {
-        $rows = $pdo->query('SELECT uid, nombre, tiene_foto AS foto, actualizado AS fv FROM personas ORDER BY nombre')->fetchAll();
-        foreach ($rows as &$r) { $r['foto'] = (int)$r['foto']; $r['fv'] = (int)$r['fv']; }
+        $rows = $pdo->query(
+            'SELECT uid, nombre, tiene_foto AS foto, actualizado AS fv, habitacion, checkin, checkout
+             FROM personas ORDER BY nombre'
+        )->fetchAll();
+        foreach ($rows as &$r) {
+            $r['foto'] = (int)$r['foto'];
+            $r['fv'] = (int)$r['fv'];
+            $r['habitacion'] = $r['habitacion'] === null ? null : (int)$r['habitacion'];
+            $r['checkin'] = $r['checkin'] === null ? null : (int)$r['checkin'];
+            $r['checkout'] = $r['checkout'] === null ? null : (int)$r['checkout'];
+        }
         out(200, $rows);
     }
 
@@ -141,8 +185,14 @@ try {
         $b = leer_json(2 * 1024 * 1024);
         $uid = limpiar_uid($b['uid'] ?? '');
         $nombre = trim((string)($b['nombre'] ?? ''));
+        $habitacion = (int)($b['habitacion'] ?? 0);
+        $checkin = (int)($b['checkin'] ?? 0);
+        $checkout = (int)($b['checkout'] ?? 0);
         if ($uid === '') out(400, ['error' => 'UID inválido (8, 14 o 20 caracteres hexadecimales)']);
         if ($nombre === '' || mb_strlen($nombre) > 80) out(400, ['error' => 'El nombre es obligatorio (máximo 80 caracteres)']);
+        if ($habitacion !== 101 || $checkin <= 0 || $checkout <= $checkin) {
+            out(400, ['error' => 'La estancia debe asignarse a la habitación 101 y tener fechas válidas']);
+        }
 
         $foto = null;
         if (!empty($b['photo'])) {
@@ -156,22 +206,37 @@ try {
         $ex->execute([$uid]);
         if ($ex->fetchColumn()) {
             if ($foto !== null) {
-                $st = $pdo->prepare('UPDATE personas SET nombre = ?, foto = ?, tiene_foto = 1, actualizado = ? WHERE uid = ?');
+                $st = $pdo->prepare(
+                    'UPDATE personas SET nombre = ?, foto = ?, tiene_foto = 1, actualizado = ?,
+                     habitacion = ?, checkin = ?, checkout = ? WHERE uid = ?'
+                );
                 $st->bindValue(1, $nombre);
                 $st->bindValue(2, $foto, PDO::PARAM_LOB);
                 $st->bindValue(3, $ahora, PDO::PARAM_INT);
-                $st->bindValue(4, $uid);
+                $st->bindValue(4, $habitacion, PDO::PARAM_INT);
+                $st->bindValue(5, $checkin, PDO::PARAM_INT);
+                $st->bindValue(6, $checkout, PDO::PARAM_INT);
+                $st->bindValue(7, $uid);
                 $st->execute();
             } else {
-                $pdo->prepare('UPDATE personas SET nombre = ?, actualizado = ? WHERE uid = ?')->execute([$nombre, $ahora, $uid]);
+                $pdo->prepare(
+                    'UPDATE personas SET nombre = ?, actualizado = ?, habitacion = ?, checkin = ?, checkout = ?
+                     WHERE uid = ?'
+                )->execute([$nombre, $ahora, $habitacion, $checkin, $checkout, $uid]);
             }
         } else {
-            $st = $pdo->prepare('INSERT INTO personas (uid, nombre, foto, tiene_foto, actualizado) VALUES (?, ?, ?, ?, ?)');
+            $st = $pdo->prepare(
+                'INSERT INTO personas (uid, nombre, foto, tiene_foto, actualizado, habitacion, checkin, checkout)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            );
             $st->bindValue(1, $uid);
             $st->bindValue(2, $nombre);
             $st->bindValue(3, $foto, $foto === null ? PDO::PARAM_NULL : PDO::PARAM_LOB);
             $st->bindValue(4, $foto === null ? 0 : 1, PDO::PARAM_INT);
             $st->bindValue(5, $ahora, PDO::PARAM_INT);
+            $st->bindValue(6, $habitacion, PDO::PARAM_INT);
+            $st->bindValue(7, $checkin, PDO::PARAM_INT);
+            $st->bindValue(8, $checkout, PDO::PARAM_INT);
             $st->execute();
         }
         out(200, ['ok' => true]);
@@ -198,6 +263,8 @@ try {
         echo $f;
         exit;
     }
+
+    if (procesar_api_habitaciones($pdo, (string)$a, (string)$m)) return;
 
     out(404, ['error' => 'No encontrado']);
 } catch (PDOException $e) {
