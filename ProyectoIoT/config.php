@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // Configuración de la base de datos
 define('DB_HOST', 'localhost');
-define('DB_NAME', 'hotel_nfc');
+define('DB_NAME', 'if0_42918555_hotel_nfc');
 define('DB_USER', 'root');
 define('DB_PASS', '');
 

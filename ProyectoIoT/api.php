@@ -126,23 +126,26 @@ try {
         $logs = leer_json(20 * 1024)['logs'] ?? [];
         if (!is_array($logs)) out(400, ['error' => 'Formato inválido']);
         $nuevos = 0;
+        $habitacion = obtener_habitacion_lector($pdo);
         $buscaNombre = $pdo->prepare('SELECT nombre FROM personas WHERE uid = ?');
         $existe = $pdo->prepare('SELECT 1 FROM accesos WHERE uid = ? AND ts = ?');
-        $inserta = $pdo->prepare('INSERT INTO accesos (uid, nombre, ok, ts, habitacion) VALUES (?, ?, ?, ?, 101)');
+        $inserta = $pdo->prepare('INSERT INTO accesos (uid, nombre, ok, ts, habitacion) VALUES (?, ?, ?, ?, ?)');
         foreach (array_slice($logs, 0, 20) as $l) {
             $uid = limpiar_uid($l['u'] ?? '');
             $ts = (int)($l['t'] ?? 0);
             if ($uid === '' || $ts <= 0) continue;
+            $habitacionAcceso = (int)($l['r'] ?? $habitacion);
+            if (!in_array($habitacionAcceso, range(101, 108), true)) {
+                $habitacionAcceso = $habitacion;
+            }
             $ok = !empty($l['ok']) ? 1 : 0;
             $existe->execute([$uid, $ts]);
             if ($existe->fetchColumn()) continue;
-            $nombre = '';
-            if ($ok) {
-                $buscaNombre->execute([$uid]);
-                $nombre = (string)($buscaNombre->fetchColumn() ?: mb_substr((string)($l['n'] ?? ''), 0, 80));
-            }
+            $buscaNombre->execute([$uid]);
+            $nombre = (string)($buscaNombre->fetchColumn()
+                ?: mb_substr((string)($l['n'] ?? ''), 0, 80));
             try {
-                $inserta->execute([$uid, $nombre, $ok, $ts]);
+                $inserta->execute([$uid, $nombre, $ok, $ts, $habitacionAcceso]);
                 $nuevos++;
             } catch (PDOException $e) { /* ya estaba guardado */ }
         }
@@ -181,6 +184,70 @@ try {
         out(200, $rows);
     }
 
+    if ($a === 'person_update' && $m === 'POST') {
+        $b = leer_json(4096);
+        $uidAnterior = limpiar_uid($b['uid_anterior'] ?? '');
+        $uid = limpiar_uid($b['uid'] ?? '');
+        $nombre = trim((string)($b['nombre'] ?? ''));
+        $habitacion = (int)($b['habitacion'] ?? 0);
+        $checkin = (int)($b['checkin'] ?? 0);
+        $checkout = (int)($b['checkout'] ?? 0);
+
+        if ($uidAnterior === '' || $uid === '') {
+            out(400, ['error' => 'UID inválido']);
+        }
+        if ($nombre === '' || mb_strlen($nombre) > 80) {
+            out(400, ['error' => 'El nombre es obligatorio (máximo 80 caracteres)']);
+        }
+        if (!in_array($habitacion, range(101, 108), true)
+            || $checkin <= 0
+            || $checkout <= $checkin) {
+            out(400, ['error' => 'La habitación o las fechas de estancia no son válidas']);
+        }
+
+        $pdo->beginTransaction();
+        try {
+            $existeOriginal = $pdo->prepare('SELECT 1 FROM personas WHERE uid = ?');
+            $existeOriginal->execute([$uidAnterior]);
+            if (!$existeOriginal->fetchColumn()) {
+                $pdo->rollBack();
+                out(404, ['error' => 'La persona que intentas editar ya no existe']);
+            }
+
+            if ($uid !== $uidAnterior) {
+                $existeDestino = $pdo->prepare('SELECT 1 FROM personas WHERE uid = ?');
+                $existeDestino->execute([$uid]);
+                if ($existeDestino->fetchColumn()) {
+                    $pdo->rollBack();
+                    out(409, ['error' => 'Ese UID ya está asignado a otra persona']);
+                }
+            }
+
+            $update = $pdo->prepare(
+                'UPDATE personas
+                 SET uid = ?, nombre = ?, actualizado = ?, habitacion = ?, checkin = ?, checkout = ?
+                 WHERE uid = ?'
+            );
+            $update->execute([
+                $uid,
+                $nombre,
+                time(),
+                $habitacion,
+                $checkin,
+                $checkout,
+                $uidAnterior
+            ]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        out(200, ['ok' => true]);
+    }
+
     if ($a === 'people' && $m === 'POST') {
         $b = leer_json(2 * 1024 * 1024);
         $uid = limpiar_uid($b['uid'] ?? '');
@@ -190,8 +257,8 @@ try {
         $checkout = (int)($b['checkout'] ?? 0);
         if ($uid === '') out(400, ['error' => 'UID inválido (8, 14 o 20 caracteres hexadecimales)']);
         if ($nombre === '' || mb_strlen($nombre) > 80) out(400, ['error' => 'El nombre es obligatorio (máximo 80 caracteres)']);
-        if ($habitacion !== 101 || $checkin <= 0 || $checkout <= $checkin) {
-            out(400, ['error' => 'La estancia debe asignarse a la habitación 101 y tener fechas válidas']);
+        if (!in_array($habitacion, range(101, 108), true) || $checkin <= 0 || $checkout <= $checkin) {
+            out(400, ['error' => 'La estancia debe asignarse a una habitación válida y tener fechas válidas']);
         }
 
         $foto = null;

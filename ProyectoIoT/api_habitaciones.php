@@ -17,6 +17,10 @@ function crear_tablas_habitaciones(PDO $pdo): void
             uid TEXT NULL,
             creado_en TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )');
+        $pdo->exec('CREATE TABLE IF NOT EXISTS configuracion_lector (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            habitacion INTEGER NOT NULL DEFAULT 101
+        )');
         $insert = $pdo->prepare("INSERT OR IGNORE INTO habitaciones (numero) VALUES (?)");
     } else {
         $pdo->exec("CREATE TABLE IF NOT EXISTS habitaciones (
@@ -32,16 +36,45 @@ function crear_tablas_habitaciones(PDO $pdo): void
             creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_habitacion_creado (numero, creado_en)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $pdo->exec('CREATE TABLE IF NOT EXISTS configuracion_lector (
+            id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+            habitacion INT UNSIGNED NOT NULL DEFAULT 101
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
         $insert = $pdo->prepare('INSERT IGNORE INTO habitaciones (numero) VALUES (?)');
     }
 
     foreach (range(101, 108) as $numero) {
         $insert->execute([$numero]);
     }
+
+    $pdo->exec("UPDATE habitaciones SET estado = 'desocupado' WHERE estado = 'no_molestar'");
+    $pdo->exec("UPDATE habitacion_historial SET estado = 'desocupado' WHERE estado = 'no_molestar'");
+
+    if ($driver === 'sqlite') {
+        $pdo->exec('INSERT OR IGNORE INTO configuracion_lector (id, habitacion) VALUES (1, 101)');
+    } else {
+        $pdo->exec('INSERT IGNORE INTO configuracion_lector (id, habitacion) VALUES (1, 101)');
+    }
 }
 
 function procesar_api_habitaciones(PDO $pdo, string $accion, string $metodo): bool
 {
+    if ($accion === 'reader_room' && $metodo === 'GET') {
+        out(200, ['habitacion' => obtener_habitacion_lector($pdo)]);
+    }
+
+    if ($accion === 'reader_room' && $metodo === 'POST') {
+        $in = leer_json(4096);
+        $numero = (int) ($in['room'] ?? 0);
+        if (!in_array($numero, range(101, 108), true)) {
+            out(400, ['error' => 'Habitación inválida']);
+        }
+
+        $q = $pdo->prepare('UPDATE configuracion_lector SET habitacion = ? WHERE id = 1');
+        $q->execute([$numero]);
+        out(200, ['ok' => true, 'habitacion' => $numero]);
+    }
+
     if ($accion === 'rooms' && $metodo === 'GET') {
         out(200, $pdo->query('SELECT numero, estado FROM habitaciones ORDER BY numero')->fetchAll());
     }
@@ -64,13 +97,13 @@ function procesar_api_habitaciones(PDO $pdo, string $accion, string $metodo): bo
 
     if ($accion === 'credential_status' && $metodo === 'GET') {
         $numero = (int) ($_GET['room'] ?? 0);
-        if ($numero !== 101) {
-            out(400, ['error' => 'El lector RFID está vinculado a la habitación 101']);
+        if (!in_array($numero, range(101, 108), true)) {
+            out(400, ['error' => 'Habitación inválida']);
         }
 
         $now = time();
         $q = $pdo->prepare(
-            'SELECT uid, nombre, checkin, checkout
+            'SELECT uid, nombre, habitacion, checkin, checkout
              FROM personas
              WHERE habitacion = ?
              ORDER BY nombre'
@@ -78,11 +111,18 @@ function procesar_api_habitaciones(PDO $pdo, string $accion, string $metodo): bo
         $q->execute([$numero]);
         $credentials = $q->fetchAll();
         foreach ($credentials as &$credential) {
+            $credential['habitacion'] = $credential['habitacion'] === null
+                ? null
+                : (int) $credential['habitacion'];
             $credential['checkin'] = $credential['checkin'] === null ? null : (int) $credential['checkin'];
             $credential['checkout'] = $credential['checkout'] === null ? null : (int) $credential['checkout'];
             $credential['activo'] = $credential['checkin'] !== null
                 && $credential['checkout'] !== null
                 && $credential['checkin'] <= $now
+                && $now < $credential['checkout'];
+            $credential['programable'] = $credential['checkin'] !== null
+                && $credential['checkout'] !== null
+                && $credential['checkin'] > 0
                 && $now < $credential['checkout'];
         }
 
@@ -116,7 +156,7 @@ function procesar_api_habitaciones(PDO $pdo, string $accion, string $metodo): bo
         $estado = (string) ($in['estado'] ?? '');
 
         if (!in_array($numero, range(101, 108), true)
-            || !in_array($estado, ['ocupado', 'desocupado', 'no_molestar'], true)) {
+            || !in_array($estado, ['ocupado', 'desocupado'], true)) {
             out(400, ['error' => 'Datos inválidos']);
         }
 
@@ -136,4 +176,17 @@ function procesar_api_habitaciones(PDO $pdo, string $accion, string $metodo): bo
     }
 
     return false;
+}
+
+function obtener_habitacion_lector(PDO $pdo): int
+{
+    $numero = (int) $pdo->query(
+        'SELECT habitacion FROM configuracion_lector WHERE id = 1'
+    )->fetchColumn();
+
+    if (!in_array($numero, range(101, 108), true)) {
+        out(500, ['error' => 'La habitación asignada al lector no es válida']);
+    }
+
+    return $numero;
 }

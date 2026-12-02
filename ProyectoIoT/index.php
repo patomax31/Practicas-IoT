@@ -419,7 +419,6 @@ if (empty($_SESSION['admin_id'])) {
 
     .st-ocupado    { background: #dc2626; }
     .st-desocupado { background: #16a34a; }
-    .st-no_molestar{ background: #6b7280; }
 
     /* Fila superior: cama arriba, baño abajo */
     .room.top .num { top: 12px; }
@@ -486,10 +485,8 @@ if (empty($_SESSION['admin_id'])) {
       background: #fff;
       color: #263f43;
       text-align: left;
-      cursor: pointer;
     }
 
-    .reader-card:hover { border-color: #b49766; box-shadow: var(--shadow); }
     .reader-icon {
       display: grid;
       place-items: center;
@@ -504,6 +501,26 @@ if (empty($_SESSION['admin_id'])) {
     }
     .reader-card strong, .reader-card small { display: block; }
     .reader-card small { margin-top: 3px; color: #778589; }
+    .reader-details { flex: 1; min-width: 0; }
+    .reader-actions {
+      display: flex;
+      align-items: end;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .reader-actions label { display: grid; gap: 4px; color: #4b5b5f; font-size: 12px; }
+    .reader-actions select, .reader-actions button {
+      min-height: 36px;
+      padding: 7px 10px;
+      border: 1px solid #d7dfdf;
+      border-radius: 7px;
+      background: #fff;
+      color: #263638;
+      font: inherit;
+    }
+    .reader-actions button { background: #304b4b; color: #fff; cursor: pointer; }
+    .reader-actions button:disabled { opacity: .6; cursor: wait; }
 
     /* ---------- SIDEBAR DE HISTORIAL DE HABITACIÓN ---------- */
 
@@ -577,7 +594,7 @@ if (empty($_SESSION['admin_id'])) {
 
     .state-buttons {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, 1fr);
       gap: 8px;
       margin-bottom: 22px;
     }
@@ -631,6 +648,18 @@ if (empty($_SESSION['admin_id'])) {
     .drawer-section h4 { margin-bottom: 10px; }
     .stay-fields { display: grid; gap: 9px; }
     .stay-fields label { display: grid; gap: 5px; color: #4b5b5f; font-size: 12px; font-weight: 600; }
+    .stay-row {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr 1fr;
+      align-items: end;
+      gap: 16px;
+      margin: 15px 0;
+    }
+    .stay-row label { min-width: 0; margin: 0; }
+    .stay-row input, .stay-row select { width: 100%; min-width: 0; }
+    @media (max-width: 680px) {
+      .stay-row { grid-template-columns: 1fr; gap: 12px; }
+    }
     .stay-fields input, .stay-fields select {
       width: 100%;
       min-height: 38px;
@@ -929,16 +958,28 @@ if (empty($_SESSION['admin_id'])) {
               y presiona el botón.
             </p>
 
-            <label for="habitacion">Habitación de la estancia</label>
-            <select id="habitacion" required>
-              <option value="101">Habitación 101 · Sensor RFID RC522</option>
-            </select>
+            <div class="stay-row">
+              <label for="habitacion">Habitación de la estancia
+                <select id="habitacion" required>
+                  <option value="101">Habitación 101</option>
+                  <option value="102">Habitación 102</option>
+                  <option value="103">Habitación 103</option>
+                  <option value="104">Habitación 104</option>
+                  <option value="105">Habitación 105</option>
+                  <option value="106">Habitación 106</option>
+                  <option value="107">Habitación 107</option>
+                  <option value="108">Habitación 108</option>
+                </select>
+              </label>
 
-            <label for="checkin">Entrada (check-in)</label>
-            <input id="checkin" type="datetime-local" required>
+              <label for="checkin">Entrada (check-in)
+                <input id="checkin" type="datetime-local" required>
+              </label>
 
-            <label for="checkout">Salida (check-out)</label>
-            <input id="checkout" type="datetime-local" required>
+              <label for="checkout">Salida (check-out)
+                <input id="checkout" type="datetime-local" required>
+              </label>
+            </div>
 
             <label for="foto">Foto (opcional)</label>
             <input id="foto" type="file" accept="image/*">
@@ -973,6 +1014,7 @@ if (empty($_SESSION['admin_id'])) {
 
         <div class="card">
 
+          <p class="edit-person-message" id="peopleMessage" role="status" hidden></p>
           <div class="people" id="lista"></div>
 
           <p class="empty muted" id="vacioPersonas" hidden>
@@ -982,6 +1024,43 @@ if (empty($_SESSION['admin_id'])) {
         </div>
 
       </section>
+
+      <dialog class="edit-person-dialog" id="editPersonDialog" aria-labelledby="editPersonTitle">
+        <form id="editPersonForm" class="edit-person-form">
+          <h2 id="editPersonTitle">Editar persona</h2>
+          <p class="hint">Actualiza nombre, habitación, estancia o UID de la tarjeta.</p>
+
+          <label for="editPersonName">Nombre</label>
+          <input id="editPersonName" type="text" maxlength="80" required>
+
+          <label for="editPersonUid">UID de la tarjeta</label>
+          <input id="editPersonUid" type="text" maxlength="20" required>
+
+          <label for="editPersonRoom">Habitación</label>
+          <select id="editPersonRoom" required>
+            <option value="101">Habitación 101</option>
+            <option value="102">Habitación 102</option>
+            <option value="103">Habitación 103</option>
+            <option value="104">Habitación 104</option>
+            <option value="105">Habitación 105</option>
+            <option value="106">Habitación 106</option>
+            <option value="107">Habitación 107</option>
+            <option value="108">Habitación 108</option>
+          </select>
+
+          <label for="editPersonCheckin">Entrada (check-in)</label>
+          <input id="editPersonCheckin" type="datetime-local" required>
+
+          <label for="editPersonCheckout">Salida (check-out)</label>
+          <input id="editPersonCheckout" type="datetime-local" required>
+
+          <p class="edit-person-message" id="editPersonMessage" role="status" hidden></p>
+          <div class="edit-person-actions">
+            <button type="button" class="secondary" id="cancelPersonEdit">Cancelar</button>
+            <button type="submit" class="primary" id="savePersonEdit">Guardar cambios</button>
+          </div>
+        </form>
+      </dialog>
 
       <!-- ================= HABITACIONES ================= -->
 
@@ -993,19 +1072,36 @@ if (empty($_SESSION['admin_id'])) {
         </div>
 
         <div class="rooms-legend">
-          <span><i class="st-ocupado"></i> OCUPADO</span>
-          <span><i class="st-desocupado"></i> DESOCUPADO</span>
-          <span><i class="st-no_molestar"></i> NO MOLESTAR</span>
+          <span><i class="st-ocupado"></i> ADENTRO</span>
+          <span><i class="st-desocupado"></i> AFUERA</span>
           <span style="margin-left:auto">Haz clic en una habitación para ver su historial.</span>
         </div>
 
-        <button class="reader-card" id="readerRoom101" type="button">
+        <div class="reader-card">
           <span class="reader-icon" aria-hidden="true">RFID</span>
-          <span>
+          <div class="reader-details">
             <strong>Sensor RFID RC522</strong>
-            <small>Vinculado a la habitación 101 · Selecciona para ver accesos</small>
-          </span>
-        </button>
+            <small id="readerRoomLabel">Asignado a la habitación 101</small>
+            <small>Solo permite credenciales de esta habitación y con estancia vigente. El botón D3 abre y alterna ADENTRO/AFUERA.</small>
+            <div class="reader-actions">
+              <label for="readerRoomSelect">Asignar lector a
+                <select id="readerRoomSelect">
+                  <option value="101">Habitación 101</option>
+                  <option value="102">Habitación 102</option>
+                  <option value="103">Habitación 103</option>
+                  <option value="104">Habitación 104</option>
+                  <option value="105">Habitación 105</option>
+                  <option value="106">Habitación 106</option>
+                  <option value="107">Habitación 107</option>
+                  <option value="108">Habitación 108</option>
+                </select>
+              </label>
+              <button id="assignReader" type="button">Guardar asignación</button>
+              <button id="openReaderRoom" type="button">Ver habitación</button>
+            </div>
+            <p class="stay-note err" id="readerRoomMessage" role="status" hidden></p>
+          </div>
+        </div>
 
         <div class="rooms-scroll">
           <div class="rooms-plan" id="roomsPlan">
@@ -1043,9 +1139,8 @@ if (empty($_SESSION['admin_id'])) {
     </div>
 
     <div class="state-buttons">
-      <button type="button" class="st-ocupado" data-estado="ocupado">OCUPADO</button>
-      <button type="button" class="st-desocupado" data-estado="desocupado">DESOCUPADO</button>
-      <button type="button" class="st-no_molestar" data-estado="no_molestar">NO MOLESTAR</button>
+      <button type="button" class="st-ocupado" data-estado="ocupado">ADENTRO</button>
+      <button type="button" class="st-desocupado" data-estado="desocupado">AFUERA</button>
     </div>
 
     <h4>Historial de la habitación</h4>
@@ -1189,8 +1284,18 @@ var photonUids = null;
 var lastSyncedHist = "";
 var logsDb = [];
 var peopleDb = [];
+var readerRoom = 101;
+var readerRoomReady = false;
 var credentialStatusPending = false;
 var credentialSyncPending = false;
+var readerAssignmentPending = false;
+var photonUpdatePending = false;
+var roomStateSyncPending = Object.create(null);
+var photonCredentialDates = Object.create(null);
+var photonCredentialNames = Object.create(null);
+var credentialSyncTask = Promise.resolve();
+var editingPersonUid = null;
+var personEditPending = false;
 
 // ---------- Utilidades ----------
 
@@ -1235,6 +1340,12 @@ function stayActive(person, now) {
   now = now || Math.floor(Date.now() / 1000);
   return validTime(person.checkin) && validTime(person.checkout) &&
     person.checkin <= now && now < person.checkout;
+}
+
+function stayProgramable(person, now) {
+  now = now || Math.floor(Date.now() / 1000);
+  return validTime(person.checkin) && validTime(person.checkout) &&
+    now < person.checkout;
 }
 
 function defaultStayDates() {
@@ -1293,6 +1404,24 @@ function parseJson(text, fallback) {
   }
 }
 
+function parsePhotonPeople(text) {
+  var entries;
+  try {
+    entries = JSON.parse(text);
+  } catch (err) {
+    throw new Error("La lista de credenciales del Photon no contiene JSON válido");
+  }
+  if (!Array.isArray(entries)) {
+    throw new Error("La lista de credenciales del Photon tiene un formato inválido");
+  }
+  return entries.map(function (person) {
+    if (!person || !/^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$/i.test(String(person.u || ""))) {
+      throw new Error("La lista de credenciales del Photon contiene un UID inválido");
+    }
+    return String(person.u).toUpperCase();
+  });
+}
+
 // El Photon guarda el nombre en 12 bytes como máximo
 function cut12(name) {
   var out = "", enc = new TextEncoder();
@@ -1326,7 +1455,7 @@ function refreshDb() {
 
     renderLogs();
     renderPeople();
-    if (currentRoom === 101) {
+    if (currentRoom !== null) {
       renderRoomStay(currentRoom);
       loadRoomAccessHistory(currentRoom);
     }
@@ -1350,12 +1479,93 @@ function readVar(name) {
   });
 }
 
+function callParticleCommand(name, argument) {
+  return particle.callFunction({
+    deviceId: deviceId,
+    name: name,
+    argument: String(argument),
+    auth: token
+  }).then(function (data) {
+    var code = Number(data.body.return_value);
+    if (code !== 1) {
+      throw new Error("Particle rechazó " + name + " (código " + code + ")");
+    }
+  });
+}
+
+function assignReaderOnPhoton(room) {
+  return callParticleCommand("asigHab", room);
+}
+
+function clearPhotonCredentials() {
+  return readVar("personas").then(function (value) {
+    var uids = parsePhotonPeople(value);
+    return uids.reduce(function (chain, uid) {
+      return chain.then(function () {
+        return particle.callFunction({
+          deviceId: deviceId,
+          name: "borrar",
+          argument: uid,
+          auth: token
+        }).then(function (data) {
+          var code = Number(data.body.return_value);
+          if (code !== 1 && code !== -2) {
+            throw new Error("Particle rechazó la baja de " + uid + " (código " + code + ")");
+          }
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      photonUids = [];
+      photonCredentialDates = Object.create(null);
+      photonCredentialNames = Object.create(null);
+    });
+  });
+}
+
+function syncRoomState(room, state) {
+  if (state !== "ocupado" && state !== "desocupado") return;
+  if (normEstado(roomStates[room]) === state || roomStateSyncPending[room]) return;
+
+  roomStateSyncPending[room] = true;
+  api("a=room_state", "POST", { room: room, estado: state })
+    .then(function () {
+      roomStates[room] = state;
+      paintRooms();
+      if (currentRoom === room) loadRoomHistory(room);
+    })
+    .catch(function (err) {
+      setChip("#dbconn", false, "Base de datos: no se pudo actualizar el estado");
+      console.error("No se pudo guardar el estado de la habitación " + room + ":", err);
+    })
+    .finally(function () {
+      roomStateSyncPending[room] = false;
+    });
+}
+
 function updatePhoton() {
-  if (token === "PON_AQUI_TU_TOKEN") return;
+  if (token === "PON_AQUI_TU_TOKEN" || !readerRoomReady || photonUpdatePending) return;
+  photonUpdatePending = true;
 
-  var names = ["estado", "historial", "personas", "uidlibre"];
+  var names = [
+    "estado",
+    "historial",
+    "personas",
+    "uidlibre",
+    "roomNum",
+    "roomState"
+  ];
 
-  Promise.allSettled(names.map(readVar)).then(function (res) {
+  api("a=reader_room").then(function (configuration) {
+    var configuredRoom = Number(configuration.habitacion);
+    if (configuredRoom < 101 || configuredRoom > 108) {
+      throw new Error("La asignación del lector recibida no es válida");
+    }
+    if (configuredRoom !== readerRoom) {
+      readerRoom = configuredRoom;
+      paintReaderRoom();
+    }
+    return Promise.allSettled(names.map(readVar));
+  }).then(function (res) {
     var okCount = res.filter(function (r) {
       return r.status === "fulfilled";
     }).length;
@@ -1371,6 +1581,17 @@ function updatePhoton() {
     var val = function (i) {
       return res[i].status === "fulfilled" ? res[i].value : null;
     };
+    var roomMatches = val(4) !== null && Number(val(4)) === readerRoom;
+    if (!roomMatches) {
+      setChip("#conn", false, "Photon: asignación de habitación desactualizada");
+      $("#readerRoomMessage").textContent =
+        "La habitación configurada en el panel no coincide con la del Photon. Guarda la asignación para sincronizarlo.";
+      $("#readerRoomMessage").hidden = false;
+    } else {
+      setChip("#conn", true, "Photon: conectado");
+      $("#readerRoomMessage").hidden = true;
+      $("#readerRoomMessage").textContent = "";
+    }
 
     if (val(0) !== null) {
       $("#ShowStatus").textContent = val(0);
@@ -1380,29 +1601,41 @@ function updatePhoton() {
       lastUnknown = val(3);
     }
 
+    if (roomMatches && val(5) !== null) {
+      syncRoomState(readerRoom, String(val(5)).trim().toLowerCase());
+    }
+
     if (val(2) !== null) {
       var before = JSON.stringify(photonUids);
-
-      photonUids = parseJson(val(2), []).map(function (p) {
-        return p.u;
-      });
-
-      if (JSON.stringify(photonUids) !== before) {
-        renderPeople();
+      var parsedUids = null;
+      try {
+        parsedUids = parsePhotonPeople(val(2));
+      } catch (err) {
+        photonUids = null;
+        setChip("#conn", false, "Photon: lista de credenciales inválida");
+        console.error("No se pudo validar la lista del Photon:", err);
       }
-      if (!credentialStatusPending && !credentialSyncPending) {
-        credentialStatusPending = true;
-        api("a=credential_status&room=101")
-          .then(function (status) {
-            syncStayCredentials(status.credentials || []);
-          })
-          .catch(function (err) {
-            setChip("#dbconn", false, "Base de datos: no se pudo validar estancias");
-            console.error("No se pudieron validar las credenciales:", err);
-          })
-          .finally(function () {
-            credentialStatusPending = false;
-          });
+
+      if (parsedUids !== null) {
+        photonUids = parsedUids;
+        if (JSON.stringify(photonUids) !== before) {
+          renderPeople();
+        }
+        if (roomMatches && !credentialStatusPending
+            && !credentialSyncPending && !readerAssignmentPending) {
+          credentialStatusPending = true;
+          api("a=credential_status&room=" + encodeURIComponent(readerRoom))
+            .then(function (status) {
+              syncStayCredentials(status.credentials || []);
+            })
+            .catch(function (err) {
+              setChip("#dbconn", false, "Base de datos: no se pudo validar estancias");
+              console.error("No se pudieron validar las credenciales:", err);
+            })
+            .finally(function () {
+              credentialStatusPending = false;
+            });
+        }
       }
     }
 
@@ -1420,11 +1653,17 @@ function updatePhoton() {
           console.error(err);
         });
     }
+  }).catch(function (err) {
+    setChip("#dbconn", false, "Base de datos: no se pudo validar la habitación del lector");
+    console.error("No se pudo obtener la asignación del lector:", err);
+  }).finally(function () {
+    photonUpdatePending = false;
   });
 }
 
 function syncStayCredentials(credentials) {
-  if (!photonUids || credentialSyncPending) return;
+  if (!photonUids) return Promise.resolve();
+  if (credentialSyncPending) return credentialSyncTask;
   credentialSyncPending = true;
 
   var byUid = Object.create(null);
@@ -1434,48 +1673,101 @@ function syncStayCredentials(credentials) {
 
   var updates = [];
   photonUids.forEach(function (uid) {
-    if (!byUid[uid] || !byUid[uid].activo) {
+    if (!byUid[uid] || !byUid[uid].programable) {
       updates.push({ uid: uid, action: "borrar" });
     }
   });
   credentials.forEach(function (person) {
-    if (person.activo && photonUids.indexOf(person.uid) === -1) {
+    if (person.programable && photonUids.indexOf(person.uid) === -1) {
       updates.push({ uid: person.uid, nombre: person.nombre, action: "agregar" });
+    } else if (person.programable
+        && photonCredentialNames[person.uid] !== person.nombre) {
+      updates.push({ uid: person.uid, nombre: person.nombre, action: "actualizar" });
     }
   });
 
-  updates.reduce(function (chain, update) {
+  credentialSyncTask = updates.reduce(function (chain, update) {
     return chain.then(function () {
-      return particle.callFunction({
-        deviceId: deviceId,
-        name: update.action,
-        argument: update.action === "agregar"
-          ? update.uid + "," + cut12(update.nombre)
-          : update.uid,
-        auth: token
-      }).then(function (data) {
-        if (update.action === "agregar") {
-          var code = Number(data.body.return_value);
-          if (code !== 1 && code !== -2) {
-            throw new Error("Particle rechazó el alta de la tarjeta (código " + code + ")");
-          }
-          if (photonUids.indexOf(update.uid) === -1) photonUids.push(update.uid);
-        } else {
-          photonUids = photonUids.filter(function (uid) { return uid !== update.uid; });
-        }
+      if (update.action === "actualizar") {
+        return removePhotonCredential(update.uid).then(function () {
+          return addPhotonCredential(update.uid, update.nombre);
+        }).then(function () {
+          photonCredentialNames[update.uid] = update.nombre;
+        });
+      }
+
+      if (update.action === "agregar") {
+        return addPhotonCredential(update.uid, update.nombre).then(function () {
+          photonCredentialNames[update.uid] = update.nombre;
+        });
+      }
+
+      return removePhotonCredential(update.uid).then(function () {
+        photonUids = photonUids.filter(function (uid) { return uid !== update.uid; });
+        delete photonCredentialDates[update.uid];
+        delete photonCredentialNames[update.uid];
       });
     });
   }, Promise.resolve())
+    .then(function () {
+      return credentials.reduce(function (chain, person) {
+        if (!person.programable || photonUids.indexOf(person.uid) === -1) return chain;
+
+        var dates = String(person.habitacion) + ":" +
+          String(person.checkin) + ":" + String(person.checkout);
+        if (photonCredentialDates[person.uid] === dates) return chain;
+
+        return chain.then(function () {
+          return callParticleCommand(
+            "vigencia",
+            person.uid + "," + person.checkin + "," + person.checkout + "," + person.habitacion
+          ).then(function () {
+            photonCredentialDates[person.uid] = dates;
+          });
+        });
+      }, Promise.resolve());
+    })
     .then(function () {
       renderPeople();
     })
     .catch(function (err) {
       setChip("#conn", false, "Photon: no se pudo actualizar una credencial");
-      console.error("No se pudo sincronizar el acceso de la habitación 101:", err);
+      console.error("No se pudo sincronizar el acceso de la habitación " + readerRoom + ":", err);
+      throw err;
     })
     .finally(function () {
       credentialSyncPending = false;
     });
+  return credentialSyncTask;
+}
+
+function removePhotonCredential(uid) {
+  return particle.callFunction({
+    deviceId: deviceId,
+    name: "borrar",
+    argument: uid,
+    auth: token
+  }).then(function (data) {
+    var code = Number(data.body.return_value);
+    if (code !== 1 && code !== -2) {
+      throw new Error("Particle rechazó la baja de " + uid + " (código " + code + ")");
+    }
+  });
+}
+
+function addPhotonCredential(uid, name) {
+  return particle.callFunction({
+    deviceId: deviceId,
+    name: "agregar",
+    argument: uid + "," + cut12(name),
+    auth: token
+  }).then(function (data) {
+    var code = Number(data.body.return_value);
+    if (code !== 1 && code !== -2) {
+      throw new Error("Particle rechazó el alta de la tarjeta (código " + code + ")");
+    }
+    if (photonUids.indexOf(uid) === -1) photonUids.push(uid);
+  });
 }
 
 // ---------- Historial ----------
@@ -1566,7 +1858,7 @@ function renderPeople() {
     var stay = document.createElement("div");
     stay.className = "muted";
     if (validTime(p.checkin) && validTime(p.checkout)) {
-      stay.textContent = "Hab. " + (p.habitacion || 101) + " · " +
+      stay.textContent = (p.habitacion ? "Hab. " + p.habitacion : "Sin habitación") + " · " +
         fmtDate(p.checkin) + " – " + fmtDate(p.checkout) +
         (stayExpired(p) ? " · Estancia vencida" : "");
     } else {
@@ -1581,16 +1873,16 @@ function renderPeople() {
     if (missing) {
       var warn = document.createElement("div");
       warn.className = "warn";
-      var isActive = stayActive(p);
+      var isProgramable = stayProgramable(p);
       warn.textContent = stayExpired(p)
         ? "Estancia vencida; tarjeta desactivada. "
         : (!validTime(p.checkin) || !validTime(p.checkout)
           ? "Sin estancia válida; tarjeta desactivada. "
-          : (!isActive
-            ? "La tarjeta se habilitará al iniciar la estancia. "
+          : (p.checkin > Math.floor(Date.now() / 1000)
+            ? "La vigencia se programará en el lector para iniciar en la fecha indicada. "
             : "No está en el Photon (su tarjeta no abre) "));
 
-      if (isActive) {
+      if (isProgramable) {
         var send = document.createElement("button");
         send.className = "secondary";
         send.type = "button";
@@ -1604,6 +1896,14 @@ function renderPeople() {
       }
       info.append(warn);
     }
+
+    var edit = document.createElement("button");
+    edit.className = "secondary";
+    edit.type = "button";
+    edit.textContent = "Editar";
+    edit.onclick = function () {
+      openPersonEditor(p);
+    };
 
     var del = document.createElement("button");
     del.className = "danger";
@@ -1634,10 +1934,112 @@ function renderPeople() {
       });
     };
 
-    card.append(avatar(p.uid, p.nombre, p.foto, p.fv), info, del);
+    var actions = document.createElement("div");
+    actions.className = "person-actions";
+    actions.append(edit, del);
+    card.append(avatar(p.uid, p.nombre, p.foto, p.fv), info, actions);
     list.appendChild(card);
   });
 }
+
+function openPersonEditor(person) {
+  editingPersonUid = person.uid;
+  $("#editPersonName").value = person.nombre;
+  $("#editPersonUid").value = person.uid;
+  $("#editPersonRoom").value = String(person.habitacion || 101);
+  $("#editPersonCheckin").value = dateTimeLocal(person.checkin);
+  $("#editPersonCheckout").value = dateTimeLocal(person.checkout);
+  $("#editPersonMessage").hidden = true;
+  $("#editPersonMessage").textContent = "";
+  $("#savePersonEdit").disabled = false;
+  $("#cancelPersonEdit").disabled = false;
+  $("#editPersonDialog").showModal();
+}
+
+function syncEditedPersonWithPhoton() {
+  return readVar("personas").then(function (value) {
+    photonUids = parsePhotonPeople(value);
+    return api("a=credential_status&room=" + encodeURIComponent(readerRoom));
+  }).then(function (status) {
+    return syncStayCredentials(status.credentials || []);
+  });
+}
+
+$("#cancelPersonEdit").addEventListener("click", function () {
+  if (!personEditPending) $("#editPersonDialog").close();
+});
+
+$("#editPersonDialog").addEventListener("cancel", function (event) {
+  if (personEditPending) event.preventDefault();
+});
+
+$("#editPersonForm").addEventListener("submit", function (event) {
+  event.preventDefault();
+  if (!editingPersonUid || personEditPending) return;
+
+  var uid = $("#editPersonUid").value.toUpperCase().replace(/[^0-9A-F]/g, "");
+  var nombre = $("#editPersonName").value.trim();
+  var habitacion = Number($("#editPersonRoom").value);
+  var checkin = localDateTimeValue($("#editPersonCheckin").value);
+  var checkout = localDateTimeValue($("#editPersonCheckout").value);
+  var message = $("#editPersonMessage");
+  var uidValido = /^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$/.test(uid);
+
+  if (!nombre || nombre.length > 80) {
+    message.textContent = "Escribe un nombre de hasta 80 caracteres.";
+    message.hidden = false;
+    return;
+  }
+  if (!uidValido) {
+    message.textContent = "El UID debe tener 8, 14 o 20 caracteres hexadecimales.";
+    message.hidden = false;
+    return;
+  }
+  if (ROOMS.every(function (room) { return room.n !== habitacion; })
+      || !validTime(checkin) || checkout <= checkin) {
+    message.textContent = "Selecciona una habitación y un periodo de estancia válidos.";
+    message.hidden = false;
+    return;
+  }
+
+  personEditPending = true;
+  var personSaved = false;
+  $("#savePersonEdit").disabled = true;
+  $("#cancelPersonEdit").disabled = true;
+  message.textContent = "Guardando cambios y sincronizando el lector…";
+  message.hidden = false;
+
+  api("a=person_update", "POST", {
+    uid_anterior: editingPersonUid,
+    uid: uid,
+    nombre: nombre,
+    habitacion: habitacion,
+    checkin: checkin,
+    checkout: checkout
+  }).then(function () {
+    personSaved = true;
+    editingPersonUid = uid;
+    return api("a=people");
+  }).then(function (people) {
+    peopleDb = people;
+    renderPeople();
+    return syncEditedPersonWithPhoton();
+  }).then(function () {
+    $("#editPersonDialog").close();
+    editingPersonUid = null;
+    $("#peopleMessage").textContent = "Los cambios se guardaron y el lector quedó sincronizado.";
+    $("#peopleMessage").hidden = false;
+  }).catch(function (err) {
+    message.textContent = (personSaved
+      ? "Los cambios quedaron guardados, pero no se pudo sincronizar el lector: "
+      : "No se pudieron guardar los cambios: ") + err.message;
+    message.hidden = false;
+  }).finally(function () {
+    personEditPending = false;
+    $("#savePersonEdit").disabled = false;
+    $("#cancelPersonEdit").disabled = false;
+  });
+});
 
 // ---------- Registro de personas ----------
 
@@ -1715,8 +2117,9 @@ $("#form").addEventListener("submit", function (e) {
   var habitacion = Number($("#habitacion").value);
   var checkin = localDateTimeValue($("#checkin").value);
   var checkout = localDateTimeValue($("#checkout").value);
-  if (habitacion !== 101 || !validTime(checkin) || checkout <= checkin) {
-    showMsg("Selecciona una estancia válida para la habitación 101", "err");
+  if (ROOMS.every(function (room) { return room.n !== habitacion; })
+      || !validTime(checkin) || checkout <= checkin) {
+    showMsg("Selecciona una habitación y un periodo de estancia válidos", "err");
     return;
   }
 
@@ -1783,9 +2186,8 @@ var ROOMS = [
 ];
 
 var ESTADOS = {
-  ocupado:     { label: "OCUPADO",     cls: "st-ocupado",     color: "#dc2626" },
-  desocupado:  { label: "DESOCUPADO",  cls: "st-desocupado",  color: "#16a34a" },
-  no_molestar: { label: "NO MOLESTAR", cls: "st-no_molestar", color: "#6b7280" }
+  ocupado:     { label: "ADENTRO", cls: "st-ocupado", color: "#dc2626" },
+  desocupado:  { label: "AFUERA",  cls: "st-desocupado", color: "#16a34a" }
 };
 
 var roomStates = {};
@@ -1858,6 +2260,91 @@ function loadRooms() {
   });
 }
 
+function paintReaderRoom() {
+  $("#readerRoomSelect").value = String(readerRoom);
+  $("#readerRoomLabel").textContent = "Asignado a la habitación " + readerRoom;
+  $("#drawerReader").textContent = "Sensor RFID RC522 asignado a esta habitación";
+  $("#drawerReader").hidden = currentRoom !== readerRoom;
+}
+
+function loadReaderRoom() {
+  return api("a=reader_room").then(function (result) {
+    var room = Number(result.habitacion);
+    return clearPhotonCredentials().then(function () {
+      return assignReaderOnPhoton(room);
+    }).then(function () {
+      readerRoom = room;
+      readerRoomReady = true;
+      paintReaderRoom();
+      $("#readerRoomMessage").hidden = true;
+      $("#readerRoomMessage").textContent = "";
+      updatePhoton();
+    });
+  }).catch(function (err) {
+    console.error("No se pudo cargar la asignación del lector:", err);
+    $("#readerRoomMessage").textContent =
+      "No se pudo sincronizar la habitación del lector con el Photon: " + err.message;
+    $("#readerRoomMessage").hidden = false;
+  });
+}
+
+$("#assignReader").addEventListener("click", function () {
+  var button = this;
+  var selectedRoom = Number($("#readerRoomSelect").value);
+  var previousRoom = readerRoom;
+  var firmwareChanged = false;
+  if (credentialStatusPending || credentialSyncPending || readerAssignmentPending) {
+    alert("Espera a que termine la sincronización actual del lector.");
+    return;
+  }
+  readerAssignmentPending = true;
+  button.disabled = true;
+
+  clearPhotonCredentials()
+    .then(function () {
+      return assignReaderOnPhoton(selectedRoom);
+    })
+    .then(function () {
+      firmwareChanged = true;
+      return api("a=reader_room", "POST", { room: selectedRoom });
+    })
+    .then(function () {
+      readerRoom = selectedRoom;
+      readerRoomReady = true;
+      paintReaderRoom();
+      $("#readerRoomMessage").hidden = true;
+      $("#readerRoomMessage").textContent = "";
+      if (currentRoom !== null) {
+        $("#drawerReader").hidden = currentRoom !== readerRoom;
+      }
+      updatePhoton();
+      if (currentRoom !== null) loadRoomAccessHistory(currentRoom);
+    })
+    .catch(function (err) {
+      $("#readerRoomMessage").textContent = "No se pudo asignar el lector: " + err.message;
+      $("#readerRoomMessage").hidden = false;
+      if (!firmwareChanged) {
+        return;
+      }
+      return assignReaderOnPhoton(previousRoom).then(function () {
+        $("#readerRoomMessage").textContent =
+          "No se pudo guardar la asignación: " + err.message;
+      }).catch(function (restoreError) {
+        $("#readerRoomMessage").textContent = "No se pudo guardar la asignación (" +
+          err.message + ") ni restaurar la habitación anterior en el Photon (" +
+          restoreError.message + ").";
+      });
+    })
+    .finally(function () {
+      readerAssignmentPending = false;
+      button.disabled = false;
+    });
+});
+
+$("#openReaderRoom").addEventListener("click", function () {
+  openRoom(readerRoom);
+});
+
 function paintDrawerStatus() {
   var e = ESTADOS[normEstado(roomStates[currentRoom])];
   var pill = $("#drawerStatus");
@@ -1873,9 +2360,9 @@ function openRoom(n) {
   });
 
   $("#drawerTitle").textContent = "Habitación " + n;
-  $("#drawerReader").hidden = n !== 101;
-  $("#roomAccessSection").hidden = n !== 101;
-  $("#roomStaySection").hidden = n !== 101;
+  $("#drawerReader").hidden = n !== readerRoom;
+  $("#roomAccessSection").hidden = false;
+  $("#roomStaySection").hidden = false;
   paintDrawerStatus();
 
   $("#drawerOverlay").hidden = false;
@@ -1883,10 +2370,8 @@ function openRoom(n) {
   $("#roomDrawer").setAttribute("aria-hidden", "false");
 
   loadRoomHistory(n);
-  if (n === 101) {
-    loadRoomAccessHistory(n);
-    renderRoomStay(n);
-  }
+  loadRoomAccessHistory(n);
+  renderRoomStay(n);
 }
 
 function closeRoom() {
@@ -2042,6 +2527,7 @@ function paintRoomStayFields() {
 $("#stayGuest").addEventListener("change", paintRoomStayFields);
 
 $("#saveRoomStay").addEventListener("click", function () {
+  var room = currentRoom;
   var person = peopleDb.find(function (item) { return item.uid === $("#stayGuest").value; });
   if (!person) return;
 
@@ -2058,7 +2544,7 @@ $("#saveRoomStay").addEventListener("click", function () {
   api("a=people", "POST", {
     uid: person.uid,
     nombre: person.nombre,
-    habitacion: currentRoom,
+    habitacion: room,
     checkin: checkin,
     checkout: checkout
   }).then(function () {
@@ -2067,7 +2553,7 @@ $("#saveRoomStay").addEventListener("click", function () {
     return refreshDb();
   }).then(function () {
     updatePhoton();
-    loadRoomAccessHistory(currentRoom);
+    loadRoomAccessHistory(room);
   }).catch(function (err) {
     $("#stayMessage").className = "stay-note err";
     $("#stayMessage").textContent = "No se pudieron guardar las fechas: " + err.message;
@@ -2080,7 +2566,14 @@ function setRoomState(estado) {
   if (!currentRoom) return;
   var n = currentRoom;
 
-  api("a=room_state", "POST", { room: n, estado: estado })
+  var deviceUpdate = n === readerRoom
+    ? callParticleCommand("setEstadoHab", estado)
+    : Promise.resolve();
+
+  deviceUpdate
+    .then(function () {
+      return api("a=room_state", "POST", { room: n, estado: estado });
+    })
     .then(function () {
       roomStates[n] = estado;
       paintRooms();
@@ -2097,9 +2590,6 @@ document.querySelectorAll(".state-buttons button").forEach(function (b) {
 
 $("#drawerClose").addEventListener("click", closeRoom);
 $("#drawerOverlay").addEventListener("click", closeRoom);
-$("#readerRoom101").addEventListener("click", function () {
-  openRoom(101);
-});
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape") closeRoom();
 });
@@ -2121,6 +2611,7 @@ if (token === "PON_AQUI_TU_TOKEN") {
 refreshDb();
 updatePhoton();
 loadRooms();
+loadReaderRoom();
 
 setInterval(function () {
   if (!document.hidden) updatePhoton();
